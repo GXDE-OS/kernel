@@ -1961,7 +1961,8 @@ static int acct_stack_growth(struct vm_area_struct *vma,
 	 * Overcommit..  This must be the final test, as it will
 	 * update security statistics.
 	 */
-	if (security_vm_enough_memory_mm(mm, grow))
+	if ((vma->vm_flags & VM_ACCOUNT) &&
+	    security_vm_enough_memory_mm(mm, grow))
 		return -ENOMEM;
 
 	return 0;
@@ -2540,11 +2541,23 @@ struct vm_area_struct *vma_merge_extend(struct vma_iterator *vmi,
 {
 	pgoff_t pgoff = vma->vm_pgoff + vma_pages(vma);
 
-	/* vma is specified as prev, so case 1 or 2 will apply. */
-	return vma_merge(vmi, vma->vm_mm, vma, vma->vm_end, vma->vm_end + delta,
-			 vma->vm_flags, vma->anon_vma, vma->vm_file, pgoff,
-			 vma_policy(vma), vma->vm_userfaultfd_ctx,
-			 anon_vma_name(vma));
+	if (!(vma->vm_flags & (VM_PFNMAP | VM_DONTEXPAND | VM_MIXEDMAP))) {
+		/* vma is specified as prev, so case 1 or 2 will apply. */
+		return vma_merge(vmi, vma->vm_mm, vma, vma->vm_end,
+				 vma->vm_end + delta, vma->vm_flags,
+				 vma->anon_vma, vma->vm_file, pgoff,
+				 vma_policy(vma), vma->vm_userfaultfd_ctx,
+				 anon_vma_name(vma));
+	}
+
+	/* Mixed mappings are permitted to be expanded, not merged. */
+	VM_WARN_ON_ONCE(vma->vm_flags & (VM_PFNMAP | VM_DONTEXPAND));
+	VM_WARN_ON_ONCE(!(vma->vm_flags & VM_MIXEDMAP));
+	vma_prev(vmi); /* Reposition to start of VMA. */
+	if (vma_expand(vmi, vma, vma->vm_start, vma->vm_end + delta,
+		       vma->vm_pgoff, NULL))
+		return NULL;
+	return vma;
 }
 
 /*
@@ -3542,6 +3555,9 @@ struct vm_area_struct *copy_vma(struct vm_area_struct **vmap,
 	 */
 	if (can_self_merge && keep_source &&
 	    (addr == vma->vm_end || vma->vm_start == addr + len))
+		new_vma = NULL;
+	else if (vma_has_uffd_without_event_remap(vma))
+		/* If not registered for remap, uffd context will be cleared. */
 		new_vma = NULL;
 	else
 		new_vma = vma_merge_new_vma(&vmi, prev, vma, addr, addr + len, pgoff);
