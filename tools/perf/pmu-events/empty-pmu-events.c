@@ -18,29 +18,33 @@ static const struct pmu_event pmu_events__test_soc_cpu[] = {
 		.desc = "L3 cache access, read",
 		.topic = "cache",
 		.long_desc = "Attributable Level 3 cache access, read",
+		.pmu = "default_core",
 	},
 	{
 		.name = "segment_reg_loads.any",
 		.event = "event=0x6,period=200000,umask=0x80",
 		.desc = "Number of segment register loads",
 		.topic = "other",
+		.pmu = "default_core",
 	},
 	{
 		.name = "dispatch_blocked.any",
 		.event = "event=0x9,period=200000,umask=0x20",
 		.desc = "Memory cluster signals to block micro-op dispatch for any reason",
 		.topic = "other",
+		.pmu = "default_core",
 	},
 	{
 		.name = "eist_trans",
 		.event = "event=0x3a,period=200000,umask=0x0",
 		.desc = "Number of Enhanced Intel SpeedStep(R) Technology (EIST) transitions",
 		.topic = "other",
+		.pmu = "default_core",
 	},
 	{
 		.name = "uncore_hisi_ddrc.flux_wcmd",
 		.event = "event=0x2",
-		.desc = "DDRC write commands. Unit: hisi_sccl,ddrc ",
+		.desc = "DDRC write commands",
 		.topic = "uncore",
 		.long_desc = "DDRC write commands",
 		.pmu = "hisi_sccl,ddrc",
@@ -48,7 +52,7 @@ static const struct pmu_event pmu_events__test_soc_cpu[] = {
 	{
 		.name = "unc_cbo_xsnp_response.miss_eviction",
 		.event = "event=0x22,umask=0x81",
-		.desc = "A cross-core snoop resulted from L3 Eviction which misses in some processor core. Unit: uncore_cbox ",
+		.desc = "A cross-core snoop resulted from L3 Eviction which misses in some processor core",
 		.topic = "uncore",
 		.long_desc = "A cross-core snoop resulted from L3 Eviction which misses in some processor core",
 		.pmu = "uncore_cbox",
@@ -56,7 +60,7 @@ static const struct pmu_event pmu_events__test_soc_cpu[] = {
 	{
 		.name = "event-hyphen",
 		.event = "event=0xe0,umask=0x00",
-		.desc = "UNC_CBO_HYPHEN. Unit: uncore_cbox ",
+		.desc = "UNC_CBO_HYPHEN",
 		.topic = "uncore",
 		.long_desc = "UNC_CBO_HYPHEN",
 		.pmu = "uncore_cbox",
@@ -64,7 +68,7 @@ static const struct pmu_event pmu_events__test_soc_cpu[] = {
 	{
 		.name = "event-two-hyph",
 		.event = "event=0xc0,umask=0x00",
-		.desc = "UNC_CBO_TWO_HYPH. Unit: uncore_cbox ",
+		.desc = "UNC_CBO_TWO_HYPH",
 		.topic = "uncore",
 		.long_desc = "UNC_CBO_TWO_HYPH",
 		.pmu = "uncore_cbox",
@@ -72,7 +76,7 @@ static const struct pmu_event pmu_events__test_soc_cpu[] = {
 	{
 		.name = "uncore_hisi_l3c.rd_hit_cpipe",
 		.event = "event=0x7",
-		.desc = "Total read hits. Unit: hisi_sccl,l3c ",
+		.desc = "Total read hits",
 		.topic = "uncore",
 		.long_desc = "Total read hits",
 		.pmu = "hisi_sccl,l3c",
@@ -80,7 +84,7 @@ static const struct pmu_event pmu_events__test_soc_cpu[] = {
 	{
 		.name = "uncore_imc_free_running.cache_miss",
 		.event = "event=0x12",
-		.desc = "Total cache misses. Unit: uncore_imc_free_running ",
+		.desc = "Total cache misses",
 		.topic = "uncore",
 		.long_desc = "Total cache misses",
 		.pmu = "uncore_imc_free_running",
@@ -88,7 +92,7 @@ static const struct pmu_event pmu_events__test_soc_cpu[] = {
 	{
 		.name = "uncore_imc.cache_hits",
 		.event = "event=0x34",
-		.desc = "Total cache hits. Unit: uncore_imc ",
+		.desc = "Total cache hits",
 		.topic = "uncore",
 		.long_desc = "Total cache hits",
 		.pmu = "uncore_imc",
@@ -98,12 +102,14 @@ static const struct pmu_event pmu_events__test_soc_cpu[] = {
 		.event = "event=0x8a",
 		.desc = "L1 BTB Correction",
 		.topic = "branch",
+		.pmu = "default_core",
 	},
 	{
 		.name = "bp_l2_btb_correct",
 		.event = "event=0x8b",
 		.desc = "L2 BTB Correction",
 		.topic = "branch",
+		.pmu = "default_core",
 	},
 	{
 		.name = 0,
@@ -231,7 +237,7 @@ static const struct pmu_event pmu_events__test_soc_sys[] = {
 	{
 		.name = "sys_ddr_pmu.write_cycles",
 		.event = "event=0x2b",
-		.desc = "ddr write-cycles event. Unit: uncore_sys_ddr_pmu ",
+		.desc = "ddr write-cycles event",
 		.compat = "v8",
 		.topic = "uncore",
 		.pmu = "uncore_sys_ddr_pmu",
@@ -239,7 +245,7 @@ static const struct pmu_event pmu_events__test_soc_sys[] = {
 	{
 		.name = "sys_ccn_pmu.read_cycles",
 		.event = "config=0x2c",
-		.desc = "ccn read-cycles event. Unit: uncore_sys_ccn_pmu ",
+		.desc = "ccn read-cycles event",
 		.compat = "0x01",
 		.topic = "uncore",
 		.pmu = "uncore_sys_ccn_pmu",
@@ -247,7 +253,7 @@ static const struct pmu_event pmu_events__test_soc_sys[] = {
 	{
 		.name = "sys_cmn_pmu.hnf_cache_miss",
 		.event = "eventid=0x1,type=0x5",
-		.desc = "Counts total cache misses in first lookup result (high priority). Unit: uncore_sys_cmn_pmu ",
+		.desc = "Counts total cache misses in first lookup result (high priority)",
 		.compat = "(434|436|43c|43a).*",
 		.topic = "uncore",
 		.pmu = "uncore_sys_cmn_pmu",
