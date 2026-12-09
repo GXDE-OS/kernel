@@ -268,6 +268,7 @@
 	SKB_WITH_OVERHEAD((PAGE_SIZE << (ORDER)) - (X))
 #define SKB_MAX_HEAD(X)		(SKB_MAX_ORDER((X), 0))
 #define SKB_MAX_ALLOC		(SKB_MAX_ORDER(0, 2))
+#define SKB_MAX_RX_HEADROOM	(U16_MAX / 2)
 
 /* return minimum truesize of one skb containing X bytes of data */
 #define SKB_TRUESIZE(X) ((X) +						\
@@ -926,9 +927,7 @@ struct sk_buff {
 	__u8			active_extensions;
 #endif
 
-	/* Fields enclosed in headers group are copied
-	 * using a single memcpy() in __copy_skb_header()
-	 */
+	/* Fields enclosed in headers group are copied by __copy_skb_header(). */
 	struct_group(headers,
 
 	/* private: */
@@ -997,6 +996,16 @@ struct sk_buff {
 	__u16			tc_index;	/* traffic control index */
 #endif
 
+	/* KABI: keep the old alloc_cpu slot as padding so the following
+	 * members stay at their baseline offsets.  genksyms still needs the
+	 * field here to keep the struct type unchanged.
+	 */
+#ifdef __GENKSYMS__
+	u16			alloc_cpu;
+#else
+	DEEPIN_KABI_BROKEN_INSERT(u16 __kabi_alloc_cpu_pad)
+#endif
+
 	union {
 		__wsum		csum;
 		struct {
@@ -1049,9 +1058,7 @@ struct sk_buff {
 
 	); /* end headers group */
 
-	u16			alloc_cpu;
-
-	DEEPIN_KABI_RESERVE(1)
+	DEEPIN_KABI_USE(1, u16 alloc_cpu)
 	DEEPIN_KABI_RESERVE(2)
 	DEEPIN_KABI_RESERVE(3)
 	DEEPIN_KABI_RESERVE(4)

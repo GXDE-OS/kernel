@@ -139,17 +139,14 @@ void unlink_file_vma(struct vm_area_struct *vma)
 /*
  * Close a vm structure and free it.
  */
-static void remove_vma(struct vm_area_struct *vma, bool unreachable)
+static void remove_vma(struct vm_area_struct *vma)
 {
 	might_sleep();
 	vma_close(vma);
 	if (vma->vm_file)
 		fput(vma->vm_file);
 	mpol_put(vma_policy(vma));
-	if (unreachable)
-		__vm_area_free(vma);
-	else
-		vm_area_free(vma);
+	vm_area_free(vma);
 }
 
 static inline struct vm_area_struct *vma_prev_limit(struct vma_iterator *vmi,
@@ -407,7 +404,7 @@ static int vma_link(struct mm_struct *mm, struct vm_area_struct *vma)
 
 	vma_start_write(vma);
 
-	vma_iter_store(&vmi, vma);
+	vma_iter_store_new(&vmi, vma);
 
 	if (vma->vm_file) {
 		mapping = vma->vm_file->f_mapping;
@@ -533,7 +530,7 @@ static inline void vma_complete(struct vma_prepare *vp,
 		 * us to insert it before dropping the locks
 		 * (it may either follow vma or precede it).
 		 */
-		vma_iter_store(vmi, vp->insert);
+		vma_iter_store_new(vmi, vp->insert);
 		mm->map_count++;
 	}
 
@@ -546,15 +543,18 @@ static inline void vma_complete(struct vma_prepare *vp,
 
 	if (vp->file) {
 		i_mmap_unlock_write(vp->mapping);
-		uprobe_mmap(vp->vma);
 
-		if (vp->adj_next)
-			uprobe_mmap(vp->adj_next);
+		if (!vp->skip_vma_uprobe) {
+			uprobe_mmap(vp->vma);
+
+			if (vp->adj_next)
+				uprobe_mmap(vp->adj_next);
+		}
 	}
 
 	if (vp->remove) {
 again:
-		vma_mark_detached(vp->remove, true);
+		vma_mark_detached(vp->remove);
 		if (vp->file) {
 			uprobe_munmap(vp->remove, vp->remove->vm_start,
 				      vp->remove->vm_end);
@@ -667,7 +667,7 @@ int vma_expand(struct vma_iterator *vmi, struct vm_area_struct *vma,
 	vma->vm_start = start;
 	vma->vm_end = end;
 	vma->vm_pgoff = pgoff;
-	vma_iter_store(vmi, vma);
+	vma_iter_store_overwrite(vmi, vma);
 
 	vma_complete(&vp, vmi, vma->vm_mm);
 	return 0;
@@ -865,12 +865,12 @@ can_vma_merge_after(struct vm_area_struct *vma, unsigned long vm_flags,
  *      area is returned, or the function will return NULL
  */
 static struct vm_area_struct
-*vma_merge(struct vma_iterator *vmi, struct mm_struct *mm,
-	   struct vm_area_struct *prev, unsigned long addr, unsigned long end,
-	   unsigned long vm_flags, struct anon_vma *anon_vma, struct file *file,
-	   pgoff_t pgoff, struct mempolicy *policy,
-	   struct vm_userfaultfd_ctx vm_userfaultfd_ctx,
-	   struct anon_vma_name *anon_name)
+*__vma_merge(struct vma_iterator *vmi, struct mm_struct *mm,
+	    struct vm_area_struct *prev, unsigned long addr, unsigned long end,
+	    unsigned long vm_flags, struct anon_vma *anon_vma, struct file *file,
+	    pgoff_t pgoff, struct mempolicy *policy,
+	    struct vm_userfaultfd_ctx vm_userfaultfd_ctx,
+	    struct anon_vma_name *anon_name, bool skip_vma_uprobe)
 {
 	struct vm_area_struct *curr, *next, *res;
 	struct vm_area_struct *vma, *adjust, *remove, *remove2;
@@ -1014,6 +1014,7 @@ static struct vm_area_struct
 		goto prealloc_fail;
 
 	init_multi_vma_prep(&vp, vma, adjust, remove, remove2);
+	vp.skip_vma_uprobe = skip_vma_uprobe;
 	VM_WARN_ON(vp.anon_vma && adjust && adjust->anon_vma &&
 		   vp.anon_vma != adjust->anon_vma);
 
@@ -1025,14 +1026,14 @@ static struct vm_area_struct
 	vma->vm_pgoff = vma_pgoff;
 
 	if (vma_expanded)
-		vma_iter_store(vmi, vma);
+		vma_iter_store_overwrite(vmi, vma);
 
 	if (adj_start) {
 		adjust->vm_start += adj_start;
 		adjust->vm_pgoff += adj_start >> PAGE_SHIFT;
 		if (adj_start < 0) {
 			WARN_ON(vma_expanded);
-			vma_iter_store(vmi, next);
+			vma_iter_store_overwrite(vmi, next);
 		}
 	}
 
@@ -1048,6 +1049,18 @@ anon_vma_fail:
 	vma_iter_set(vmi, addr);
 	vma_iter_load(vmi);
 	return NULL;
+}
+
+static struct vm_area_struct *vma_merge(struct vma_iterator *vmi, struct mm_struct *mm,
+			struct vm_area_struct *prev, unsigned long addr,
+			unsigned long end, unsigned long vm_flags,
+			struct anon_vma *anon_vma, struct file *file,
+			pgoff_t pgoff, struct mempolicy *policy,
+			struct vm_userfaultfd_ctx vm_userfaultfd_ctx,
+			struct anon_vma_name *anon_name)
+{
+	return __vma_merge(vmi, mm, prev, addr, end, vm_flags, anon_vma, file,
+			   pgoff, policy, vm_userfaultfd_ctx, anon_name, false);
 }
 
 /*
@@ -2331,7 +2344,7 @@ static inline void remove_mt(struct mm_struct *mm, struct ma_state *mas)
 		if (vma->vm_flags & VM_ACCOUNT)
 			nr_accounted += nrpages;
 		vm_stat_account(mm, vma->vm_flags, -nrpages);
-		remove_vma(vma, false);
+		remove_vma(vma);
 	}
 	vm_unacct_memory(nr_accounted);
 }
@@ -2632,7 +2645,7 @@ do_vmi_align_munmap(struct vma_iterator *vmi, struct vm_area_struct *vma,
 		error = mas_store_gfp(&mas_detach, next, GFP_KERNEL);
 		if (error)
 			goto munmap_gather_failed;
-		vma_mark_detached(next, true);
+		vma_mark_detached(next);
 		if (next->vm_flags & VM_LOCKED)
 			locked_vm += vma_pages(next);
 
@@ -2726,7 +2739,7 @@ munmap_gather_failed:
 end_split_failed:
 	mas_set(&mas_detach, 0);
 	mas_for_each(&mas_detach, next, end)
-		vma_mark_detached(next, false);
+		vma_mark_attached(next);
 
 	__mt_destroy(&mt_detach);
 start_split_failed:
@@ -2963,7 +2976,7 @@ cannot_expand:
 
 	/* Lock the VMA since it is modified after insertion into VMA tree */
 	vma_start_write(vma);
-	vma_iter_store(&vmi, vma);
+	vma_iter_store_new(&vmi, vma);
 	mm->map_count++;
 	if (vma->vm_file) {
 		i_mmap_lock_write(vma->vm_file->f_mapping);
@@ -3294,7 +3307,7 @@ static int do_brk_flags(struct vma_iterator *vmi, struct vm_area_struct *vma,
 		vma_adjust_trans_huge(vma, vma->vm_start, addr + len, 0);
 		vma->vm_end = addr + len;
 		vm_flags_set(vma, VM_SOFTDIRTY);
-		vma_iter_store(vmi, vma);
+		vma_iter_store_overwrite(vmi, vma);
 
 		vma_complete(&vp, vmi, mm);
 		khugepaged_enter_vma(vma, flags);
@@ -3458,7 +3471,8 @@ void exit_mmap(struct mm_struct *mm)
 	do {
 		if (vma->vm_flags & VM_ACCOUNT)
 			nr_accounted += vma_pages(vma);
-		remove_vma(vma, true);
+		vma_mark_detached(vma);
+		remove_vma(vma);
 		count++;
 		cond_resched();
 		vma = mas_find(&mas, ULONG_MAX);
@@ -3560,7 +3574,11 @@ struct vm_area_struct *copy_vma(struct vm_area_struct **vmap,
 		/* If not registered for remap, uffd context will be cleared. */
 		new_vma = NULL;
 	else
-		new_vma = vma_merge_new_vma(&vmi, prev, vma, addr, addr + len, pgoff);
+		new_vma = __vma_merge(&vmi, mm, prev, addr, addr + len,
+				      vma->vm_flags, vma->anon_vma, vma->vm_file,
+				      pgoff, vma_policy(vma),
+				      vma->vm_userfaultfd_ctx, anon_vma_name(vma),
+				      vma->vm_file != NULL);
 	if (new_vma) {
 		/*
 		 * Source vma may have been merged into new_vma

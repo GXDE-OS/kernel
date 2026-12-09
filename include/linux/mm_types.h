@@ -20,10 +20,9 @@
 #include <linux/seqlock.h>
 #include <linux/percpu_counter.h>
 #include <linux/deepin_kabi.h>
+#include <linux/types.h>
 
 #include <asm/mmu.h>
-
-#include <linux/deepin_kabi.h>
 
 #ifndef AT_VECTOR_SIZE_ARCH
 #define AT_VECTOR_SIZE_ARCH 0
@@ -589,6 +588,12 @@ struct page_frag_cache {
 typedef unsigned long vm_flags_t;
 
 /*
+ * freeptr_t represents a SLUB freelist pointer, which might be encoded
+ * and not dereferenceable if CONFIG_SLAB_FREELIST_HARDENED is enabled.
+ */
+typedef struct { unsigned long v; } freeptr_t;
+
+/*
  * A region containing a mapping of a non-memory backed file under NOMMU
  * conditions.  These are held in a global tree and are pinned by the VMAs that
  * map parts of them.
@@ -644,6 +649,14 @@ static inline struct anon_vma_name *anon_vma_name_alloc(const char *name)
 }
 #endif
 
+#define VMA_LOCK_OFFSET	0x40000000
+#define VMA_REF_LIMIT	(VMA_LOCK_OFFSET - 1)
+
+/*
+ * KABI: retained only so __GENKSYMS__ can resolve the type referenced by
+ * DEEPIN_KABI_BROKEN_REMOVE(struct vma_lock *vm_lock) below.  The runtime
+ * implementation replaced this lock with the vm_refcnt refcount.
+ */
 struct vma_lock {
 	struct rw_semaphore lock;
 };
@@ -689,6 +702,12 @@ struct vma_numab_state {
  * per VM-area/task. A VM area is any part of the process virtual memory
  * space that has a special rule for the page-fault handlers (ie a shared
  * library, the executable area etc).
+ *
+ * Only explicitly marked struct members may be accessed by RCU readers before
+ * getting a stable reference.
+ *
+ * WARNING: when adding new members, please update vm_area_init_from() to copy
+ * them during vm_area_struct content duplication.
  */
 struct vm_area_struct {
 	/* The first cache line has the info for VMA tree walking. */
@@ -699,9 +718,8 @@ struct vm_area_struct {
 			unsigned long vm_start;
 			unsigned long vm_end;
 		};
-#ifdef CONFIG_PER_VMA_LOCK
-		struct rcu_head vm_rcu;	/* Used for deferred freeing. */
-#endif
+		DEEPIN_KABI_BROKEN_REMOVE(struct rcu_head vm_rcu)
+		DEEPIN_KABI_BROKEN_INSERT(freeptr_t vm_freeptr) /* Pointer used by SLAB_TYPESAFE_BY_RCU */
 	};
 
 	struct mm_struct *vm_mm;	/* The address space we belong to. */
@@ -717,16 +735,13 @@ struct vm_area_struct {
 	};
 
 #ifdef CONFIG_PER_VMA_LOCK
-	/* Flag to indicate areas detached from the mm->mm_mt tree */
-	bool detached;
-
 	/*
 	 * Can only be written (using WRITE_ONCE()) while holding both:
 	 *  - mmap_lock (in write mode)
-	 *  - vm_lock->lock (in write mode)
+	 *  - vm_refcnt bit at VMA_LOCK_OFFSET is set
 	 * Can be read reliably while holding one of:
 	 *  - mmap_lock (in read or write mode)
-	 *  - vm_lock->lock (in read or write mode)
+	 *  - vm_refcnt bit at VMA_LOCK_OFFSET is set or vm_refcnt > 1
 	 * Can be read unreliably (using READ_ONCE()) for pessimistic bailout
 	 * while holding nothing (except RCU to keep the VMA struct allocated).
 	 *
@@ -735,7 +750,15 @@ struct vm_area_struct {
 	 * locked and readers would not be excluded. It is therefore a long,
 	 * which on 64-bit will not overflow in practice.
 	 */
-	long vm_lock_seq;
+	/* Flag to indicate areas detached from the mm->mm_mt tree */
+	bool detached;
+
+	/*
+	 * KABI: keep the old int at this offset for the genksyms view; the
+	 * runtime long sequence lives in reserve slot 2.
+	 */
+	DEEPIN_KABI_BROKEN_REPLACE(int vm_lock_seq, int vm_lock_seq_legacy)
+	/* KABI: dead pointer slot retained so no later member moves. */
 	struct vma_lock *vm_lock;
 #endif
 
@@ -789,11 +812,28 @@ struct vm_area_struct {
 	struct vma_numab_state *numab_state;	/* NUMA Balancing state */
 #endif
 	struct vm_userfaultfd_ctx vm_userfaultfd_ctx;
-
+	/*
+	 * KABI: slots 1/2 hold vm_refcnt and the runtime long; tail members
+	 * would change sizeof() and the genksyms view, and cacheline alignment
+	 * would change both too.
+	 */
+#ifdef CONFIG_PER_VMA_LOCK
+	DEEPIN_KABI_USE(1, refcount_t vm_refcnt)
+	DEEPIN_KABI_USE(2, long vm_lock_seq)
+#else
 	DEEPIN_KABI_RESERVE(1)
 	DEEPIN_KABI_RESERVE(2)
+#endif
 	DEEPIN_KABI_RESERVE(3)
 	DEEPIN_KABI_RESERVE(4)
+
+	/*
+	 * KABI: lockdep needs this storage; hide it from genksyms and place it
+	 * after the reserve block so baseline offsets do not move.
+	 */
+#ifdef CONFIG_DEBUG_LOCK_ALLOC
+	DEEPIN_KABI_BROKEN_INSERT(struct lockdep_map vmlock_dep_map)
+#endif
 } __randomize_layout;
 
 #ifdef CONFIG_NUMA
@@ -922,7 +962,8 @@ struct mm_struct {
 		 * Can be read with ACQUIRE semantics if not holding write
 		 * mmap_lock.
 		 */
-		long mm_lock_seq;
+		/* KABI: the old int's padding keeps the long at the same offset. */
+		DEEPIN_KABI_BROKEN_REPLACE(int mm_lock_seq, long mm_lock_seq)
 #endif
 
 		unsigned long hiwater_rss; /* High-watermark of RSS usage */
@@ -1078,7 +1119,12 @@ struct mm_struct {
 	DEEPIN_KABI_RESERVE(1)
 	DEEPIN_KABI_RESERVE(2)
 #endif
+	/* KABI: keep the new writer wait out of the baseline prefix. */
+#ifdef CONFIG_PER_VMA_LOCK
+	DEEPIN_KABI_USE(3, struct rcuwait vma_writer_wait)
+#else
 	DEEPIN_KABI_RESERVE(3)
+#endif
 	DEEPIN_KABI_RESERVE(4)
 	DEEPIN_KABI_RESERVE(5)
 	/*
