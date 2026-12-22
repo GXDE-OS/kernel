@@ -1331,6 +1331,9 @@ static inline bool do_preempt_weight(struct cfs_rq *cfs_rq,
 	 * the slice protection (vprot) exists regardless of RUN_TO_PARITY, so
 	 * the weight bypass must apply either way.
 	 */
+	if (!static_branch_likely(&sched_bore_key))
+		return false;
+
 	if (!static_branch_likely(&sched_burst_protect_slice_cond_key))
 		return false;
 
@@ -5507,6 +5510,18 @@ vslice_found:
 	 * EEVDF: vd_i = ve_i + r_i/w_i
 	 */
 	se->deadline = se->vruntime + vslice;
+
+#ifdef CONFIG_SCHED_BORE
+	if (static_branch_likely(&sched_bore_key) &&
+	    static_branch_unlikely(&sched_credit_key) &&
+	    entity_is_task(se) && (flags & ENQUEUE_WAKEUP) &&
+	    !se->sched_delayed) {
+		u64 credit = bore_credit_ns(task_of(se));
+
+		if (credit && se->deadline > credit)
+			se->deadline -= credit;
+	}
+#endif /* CONFIG_SCHED_BORE */
 }
 
 static void check_enqueue_throttle(struct cfs_rq *cfs_rq);
@@ -7441,10 +7456,16 @@ static bool dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 #ifdef CONFIG_SCHED_BORE
 	struct cfs_rq *cfs_rq = cfs_rq_of(&p->se);
 	struct sched_entity *se = &p->se;
-	if ((flags & DEQUEUE_SLEEP) && entity_is_task(se)) {
+	if ((flags & DEQUEUE_SLEEP) &&
+	    !(flags & (DEQUEUE_DELAYED | DEQUEUE_THROTTLE)) &&
+	    entity_is_task(se)) {
 		if (cfs_rq->curr == se)
 			update_curr(cfs_rq);
-		restart_burst_bore(p);
+		bore_note_sleep(p, rq_clock(rq));
+		if (p->in_iowait ||
+		    !(READ_ONCE(p->__state) &
+		      (TASK_UNINTERRUPTIBLE | TASK_RTLOCK_WAIT)))
+			restart_burst_bore(p);
 	}
 #endif /* CONFIG_SCHED_BORE */
 	if (dequeue_entities(rq, &p->se, flags) < 0)
@@ -13879,7 +13900,7 @@ static void switched_to_fair(struct rq *rq, struct task_struct *p)
 
 	attach_task_cfs_rq(p);
 #ifdef CONFIG_SCHED_BORE
-	reset_task_bore(p);
+	set_load_weight(p, true);
 #endif /* CONFIG_SCHED_BORE */
 
 	set_task_max_allowed_capacity(p);
