@@ -99,13 +99,9 @@ int ast_mm_init(struct ast_device *ast)
 
 	vram_size = ast_get_vram_size(ast);
 
-	if (!ast_shmem)
-		drmm_vram_helper_init(dev, base, vram_size);
-	else {
-		ast->vram = devm_ioremap_wc(dev->dev, base, vram_size);
-		if (!ast->vram)
-			return -ENOMEM;
-	}
+	ast->vram = devm_ioremap_wc(dev->dev, base, vram_size);
+	if (!ast->vram)
+		return -ENOMEM;
 #endif
 
 	ast->vram_base = base;
