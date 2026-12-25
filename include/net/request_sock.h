@@ -16,6 +16,7 @@
 #include <linux/types.h>
 #include <linux/bug.h>
 #include <linux/refcount.h>
+#include <linux/deepin_kabi.h>
 
 #include <net/sock.h>
 
@@ -42,7 +43,7 @@ struct request_sock_ops {
 int inet_rtx_syn_ack(const struct sock *parent, struct request_sock *req);
 
 struct saved_syn {
-	struct rcu_head rcu;
+	DEEPIN_KABI_BROKEN_INSERT(struct rcu_head rcu)
 	u32 mac_hdrlen;
 	u32 network_hdrlen;
 	u32 tcp_hdrlen;
@@ -187,8 +188,6 @@ struct request_sock_queue {
 					     * if TFO is enabled.
 					     */
 };
-
-void reqsk_queue_alloc(struct request_sock_queue *queue);
 
 void reqsk_fastopen_remove(struct sock *sk, struct request_sock *req,
 			   bool reset);
