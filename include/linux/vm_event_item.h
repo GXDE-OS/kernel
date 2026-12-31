@@ -2,6 +2,8 @@
 #ifndef VM_EVENT_ITEM_H_INCLUDED
 #define VM_EVENT_ITEM_H_INCLUDED
 
+#include <linux/deepin_kabi.h>
+
 #ifdef CONFIG_ZONE_DMA
 #define DMA_ZONE(xx) xx##_DMA,
 #else
@@ -157,6 +159,8 @@ enum vm_event_item { PGPGIN, PGPGOUT, PSWPIN, PSWPOUT,
 		VMA_LOCK_RETRY,
 		VMA_LOCK_MISS,
 #endif
+		DEEPIN_KABI_EXTEND_ENUM(SWPIN_ZERO)
+		DEEPIN_KABI_EXTEND_ENUM(SWPOUT_ZERO)
 		NR_VM_EVENT_ITEMS
 };
 
