@@ -1025,14 +1025,6 @@ static void atkbd_apply_forced_release_keylist(struct atkbd* atkbd,
 }
 
 /*
- * Most special keys (Fn+F?) on LS2GQ laptops do not generate release
- * events so we have to do it ourselves.
- */
-static unsigned int atkbd_lemote_laptop_forced_release_keys[] = {
-	0x61, 0x6F, 0x76, -1U
-};
-
-/*
  * Most special keys (Fn+F?) on Dell laptops do not generate release
  * events so we have to do it ourselves.
  */
@@ -2042,9 +2034,6 @@ static const struct dmi_system_id atkbd_dmi_quirk_table[] __initconst = {
 static int __init atkbd_init(void)
 {
 	dmi_check_system(atkbd_dmi_quirk_table);
-
-	atkbd_platform_fixup = atkbd_apply_forced_release_keylist;
-	atkbd_platform_fixup_data = atkbd_lemote_laptop_forced_release_keys;
 
 	return serio_register_driver(&atkbd_drv);
 }
